@@ -80,8 +80,10 @@ the stock launcher is off) is on, the Cast receiver's web player builds an acces
 cast player then keeps its controls (subtitles, scrub bar) on screen after every episode change instead of
 hiding them after a few seconds. With the service off they hide again. So while the Cast receiver's player
 (`mediashell/...CastWebContentsActivity`) is in front, the guard switches off the enabled accessibility
-services that aren't screen readers (spoken or braille feedback), and switches them back on 3 seconds
-after the cast leaves the screen. Remapped buttons don't work during a cast; they're back as soon as you
+services that can read window content and aren't screen readers (spoken or braille feedback), and switches
+them back on 3 seconds after the cast leaves the screen. Services that only filter keys stay on, and from
+1.3.1 the services of the app Home resolves to, and of cleanyourtv's launcher (`com.gathin.tvhome`, whose
+Home-key helper is an accessibility service), are never paused, in any mode. Remapped buttons don't work during a cast; they're back as soon as you
 leave it. It sees what's in front from usage events, polled once a second while the screen is on.
 
 ```sh
@@ -124,14 +126,14 @@ pairing code, `adb pair`, `adb connect`). Download `castfix-<version>.apk` from
 [Releases](../../releases), or build it (below), then:
 
 ```sh
-adb install castfix-1.3.apk
+adb install castfix-1.3.1.apk
 adb shell pm grant com.thayford.castfix android.permission.WRITE_SECURE_SETTINGS
 adb shell dumpsys deviceidle whitelist +com.thayford.castfix    # the first run does this too
 adb shell am start -n com.thayford.castfix/.MainActivity    # once, or Android never sends it boot events
 ```
 
 If `adb install` hangs (Android 14 can wait for an on-screen confirmation), `adb push` the APK to
-`/data/local/tmp/` and run `adb shell pm install -r /data/local/tmp/castfix-1.3.apk` instead. Updating
+`/data/local/tmp/` and run `adb shell pm install -r /data/local/tmp/castfix-1.3.1.apk` instead. Updating
 from 1.0, 1.1 or 1.2 the same way keeps the pairing, and the 15-minute check and the guard start without
 opening the app.
 

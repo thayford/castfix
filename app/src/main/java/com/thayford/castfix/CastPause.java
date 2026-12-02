@@ -4,12 +4,17 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.provider.Settings;
 import android.view.accessibility.AccessibilityManager;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,14 +27,21 @@ import java.util.Set;
  * bar) on screen after each episode change instead of hiding them after a few seconds. So while a cast
  * is on screen, the services that aren't screen readers are switched off, and switched back on afterwards.
  *
- * `settings put global castfix_cast_a11y off` turns this off; a comma-separated list of components
+ * <p>Only services that can read window content are paused: that is what makes the page build its tree.
+ * Services that only filter keys, such as a launcher's Home-key helper, stay on, and so do screen readers.
+ * Services belonging to the app Home resolves to, or to cleanyourtv's launcher, are never paused in any mode.
+ *
+ * <p>`settings put global castfix_cast_a11y off` turns this off; a comma-separated list of components
  * (e.g. io.github.sds100.keymapper/.system.accessibility.MyAccessibilityService) pauses only those.
- * The default, `auto`, pauses every enabled service except those giving spoken or braille feedback.
+ * The default, `auto`, pauses every enabled service that can read window content and doesn't give
+ * spoken or braille feedback.
  */
 final class CastPause {
     static final String SETTING = "castfix_cast_a11y";
     static final String CAST_PACKAGE = "com.google.android.apps.mediashell";
     static final String CAST_ACTIVITY = "org.chromium.chromecast.shell.CastWebContentsActivity";
+    /** cleanyourtv's launcher, whose Home-key helper is an accessibility service; never paused. */
+    static final List<String> PROTECTED = Collections.unmodifiableList(Arrays.asList("com.gathin.tvhome"));
     private static final String ENABLED = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES;
     private static final String A11Y_ON = Settings.Secure.ACCESSIBILITY_ENABLED;
 
@@ -90,26 +102,48 @@ final class CastPause {
     }
 
     private List<String> select(List<String> enabled, String mode) {
-        List<String> chosen = new ArrayList<>();
-        if ("auto".equalsIgnoreCase(mode)) {
-            Map<String, AccessibilityServiceInfo> installed = installed();
-            for (String component : enabled) {
-                AccessibilityServiceInfo info = installed.get(normalize(component));
-                // Unknown services are left alone, as are screen readers: they are how someone uses the TV.
-                if (info == null) continue;
-                int reader = AccessibilityServiceInfo.FEEDBACK_SPOKEN | AccessibilityServiceInfo.FEEDBACK_BRAILLE;
-                if ((info.feedbackType & reader) == 0) chosen.add(component);
-            }
-        } else {
-            Set<String> wanted = new LinkedHashSet<>();
+        Set<String> keep = new LinkedHashSet<>(PROTECTED);
+        String home = homePackage();
+        if (!home.isEmpty()) keep.add(home);
+        Map<String, AccessibilityServiceInfo> installed = installed();
+        Set<String> wanted = new LinkedHashSet<>();
+        boolean auto = "auto".equalsIgnoreCase(mode);
+        if (!auto) {
             for (String entry : mode.split("[,\\s]+")) {
                 if (!entry.isEmpty()) wanted.add(normalize(entry));
             }
-            for (String component : enabled) {
-                if (wanted.contains(normalize(component))) chosen.add(component);
-            }
+        }
+        List<String> chosen = new ArrayList<>();
+        for (String component : enabled) {
+            String key = normalize(component);
+            ComponentName name = ComponentName.unflattenFromString(key);
+            String pkg = name == null ? key : name.getPackageName();
+            AccessibilityServiceInfo info = installed.get(key);
+            boolean pause = auto
+                    ? info != null && pausedInAuto(pkg, info.getCapabilities(), info.feedbackType, keep)
+                    : wanted.contains(key) && !keep.contains(pkg);
+            if (pause) chosen.add(component);
         }
         return chosen;
+    }
+
+    /**
+     * Whether `auto` pauses a service: one that can read window content (Key Mapper can), isn't a screen
+     * reader (they are how someone uses the TV), and isn't part of a protected app such as the launcher.
+     */
+    static boolean pausedInAuto(String pkg, int capabilities, int feedbackType, Set<String> keep) {
+        if (keep.contains(pkg)) return false;
+        int reader = AccessibilityServiceInfo.FEEDBACK_SPOKEN | AccessibilityServiceInfo.FEEDBACK_BRAILLE;
+        if ((feedbackType & reader) != 0) return false;
+        return (capabilities & AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT) != 0;
+    }
+
+    /** The package Home resolves to, "" if none or if no default is set (the chooser is "android"). */
+    private String homePackage() {
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo info = context.getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
+        if (info == null || info.activityInfo == null) return "";
+        return info.activityInfo.packageName;
     }
 
     private Map<String, AccessibilityServiceInfo> installed() {

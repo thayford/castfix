@@ -21,10 +21,15 @@
     <uses-permission android:name="android.permission.DUMP"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- To tell screen readers from other accessibility services when pausing them during a cast -->
+    <!-- To tell screen readers and key-only helpers from other accessibility services when pausing them
+         during a cast, and to leave the Home app's own services alone -->
     <queries>
         <intent>
             <action android:name="android.accessibilityservice.AccessibilityService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
         </intent>
     </queries>
 
